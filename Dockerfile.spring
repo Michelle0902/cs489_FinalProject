@@ -1,0 +1,17 @@
+FROM eclipse-temurin:21-jdk AS build
+WORKDIR /src
+
+COPY . .
+RUN chmod +x mvnw
+
+ARG SERVICE_MODULE
+RUN ./mvnw -pl ${SERVICE_MODULE} -am -DskipTests package
+
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+
+ARG SERVICE_MODULE
+COPY --from=build /src/${SERVICE_MODULE}/target/*.jar /app/app.jar
+
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","/app/app.jar"]

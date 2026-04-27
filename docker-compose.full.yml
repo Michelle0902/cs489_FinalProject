@@ -1,0 +1,238 @@
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.2
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: finsight-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8090:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+      - DYNAMIC_CONFIG_ENABLED=true
+
+  service-registry:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/service-registry
+    container_name: finsight-service-registry
+    ports:
+      - "8761:8761"
+
+  config-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/config-server
+    container_name: finsight-config-server
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+    depends_on:
+      service-registry:
+        condition: service_started
+    ports:
+      - "8888:8888"
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/auth-service
+    container_name: finsight-auth-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+    depends_on:
+      service-registry:
+        condition: service_started
+    ports:
+      - "8081:8081"
+
+  document-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/document-service
+    container_name: finsight-document-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DOCUMENT_STORAGE_PATH: /app/data/documents
+      KAFKA_PUBLISH_TIMEOUT_SECONDS: 30
+    depends_on:
+      service-registry:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    volumes:
+      - docdb:/app/data
+      - docsdata:/app/data/documents
+    ports:
+      - "8082:8082"
+
+  ingestion-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/ingestion-service
+    container_name: finsight-ingestion-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DOCUMENT_STORAGE_PATH: /app/data/documents
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+    depends_on:
+      service-registry:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    ports:
+      - "8083:8083"
+    volumes:
+      - docsdata:/app/data/documents
+
+  search-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/search-service
+    container_name: finsight-search-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      SEARCH_MODE: SEMANTIC
+    depends_on:
+      service-registry:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+
+  rag-query-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/rag-query-service
+    container_name: finsight-rag-query-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    depends_on:
+      service-registry:
+        condition: service_started
+      search-service:
+        condition: service_started
+    ports:
+      - "8085:8085"
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/notification-service
+    container_name: finsight-notification-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      service-registry:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+
+  bff-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.spring
+      args:
+        SERVICE_MODULE: services/bff-service
+    container_name: finsight-bff-service
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+    depends_on:
+      service-registry:
+        condition: service_started
+      auth-service:
+        condition: service_started
+      document-service:
+        condition: service_started
+      rag-query-service:
+        condition: service_started
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: finsight-frontend
+    depends_on:
+      bff-service:
+        condition: service_started
+    ports:
+      - "5173:80"
+
+volumes:
+  esdata:
+  kafkadata:
+  docsdata:
+  docdb:

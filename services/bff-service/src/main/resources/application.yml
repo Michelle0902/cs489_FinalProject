@@ -1,0 +1,19 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: bff-service
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 110MB
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+logging:
+  level:
+    com.finsight.bff: INFO

@@ -1,0 +1,3 @@
+# Example shared defaults (optional). Services can use spring.config.import=optional:configserver:
+finsight:
+  demo: true

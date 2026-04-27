@@ -1,0 +1,9 @@
+**/target
+**/node_modules
+.git
+.idea
+.vscode
+assets
+terminals
+agent-transcripts
+data

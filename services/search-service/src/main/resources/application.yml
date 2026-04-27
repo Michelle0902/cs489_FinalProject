@@ -1,0 +1,21 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: search-service
+  elasticsearch:
+    uris: http://localhost:9200
+
+openai:
+  api-key: ${OPENAI_API_KEY:}
+
+search:
+  default-mode: ${SEARCH_MODE:SEMANTIC}
+  knn:
+    num-candidates: 100
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/

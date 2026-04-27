@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "_class": {
+      "type": "keyword",
+      "index": false,
+      "doc_values": false
+    },
+    "documentId": { "type": "keyword" },
+    "company":    { "type": "keyword" },
+    "year":       { "type": "integer" },
+    "reportType": { "type": "keyword" },
+    "chunkIndex": { "type": "integer" },
+    "content":    { "type": "text" },
+    "embedding": {
+      "type": "dense_vector",
+      "dims": 1536,
+      "index": true,
+      "similarity": "cosine"
+    }
+  }
+}
